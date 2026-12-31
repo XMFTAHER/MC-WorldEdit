@@ -46,11 +46,20 @@ class AlmaEditModContractTest {
 
     @Test
     void targetsOnlyMinecraftOneTwentyOneOne() {
+        assertRequiredVersion("minecraft", "[1.21.1]");
+    }
+
+    @Test
+    void targetsPinnedNeoForge() {
+        assertRequiredVersion("neoforge", "[21.1.269]");
+    }
+
+    private static void assertRequiredVersion(String id, String version) {
         List<UnmodifiableConfig> dependencies = descriptor.get("dependencies.almaedit");
-        var minecraft = dependencies.stream().filter(dep -> "minecraft".equals(dep.get("modId")))
+        var dependency = dependencies.stream().filter(dep -> id.equals(dep.get("modId")))
                 .findFirst().orElseThrow();
-        assertEquals("required", minecraft.get("type"));
-        assertEquals("[1.21.1]", minecraft.get("versionRange"));
+        assertEquals("required", dependency.get("type"));
+        assertEquals(version, dependency.get("versionRange"));
     }
 
     @Test
