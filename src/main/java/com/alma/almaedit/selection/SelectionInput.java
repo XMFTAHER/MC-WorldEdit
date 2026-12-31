@@ -6,8 +6,6 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -15,15 +13,47 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Predicate;
 
-/** Vanilla repeats creative attacks and item use while the key stays down. */
+/**
+ * Vanilla keeps firing the interaction input while the key is held (creative attack and use),
+ * and may consume several queued clicks in one tick. Every physical press earns exactly one
+ * wand interaction; anything beyond that is a repeat and gets canceled.
+ */
 @EventBusSubscriber(modid = AlmaEdit.MOD_ID, value = Dist.CLIENT)
 public final class SelectionInput {
-    private static final Set<KeyMapping> HELD = new HashSet<>();
+    private static final Map<KeyMapping, Integer> PENDING_PRESSES = new HashMap<>();
 
     private SelectionInput() {}
+
+    @SubscribeEvent
+    public static void onMouseButton(InputEvent.MouseButton.Pre event) {
+        if (event.getAction() == InputConstants.PRESS) {
+            countPresses(binding -> binding.matchesMouse(event.getButton()));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onKey(InputEvent.Key event) {
+        if (event.getAction() == InputConstants.PRESS) {
+            countPresses(binding -> binding.matches(event.getKey(), event.getScanCode()));
+        }
+    }
+
+    private static void countPresses(Predicate<KeyMapping> matches) {
+        Minecraft game = Minecraft.getInstance();
+        if (!game.hasSingleplayerServer() || game.player == null || game.screen != null) {
+            return;
+        }
+        if (matches.test(game.options.keyAttack)) {
+            PENDING_PRESSES.merge(game.options.keyAttack, 1, Integer::sum);
+        }
+        if (matches.test(game.options.keyUse)) {
+            PENDING_PRESSES.merge(game.options.keyUse, 1, Integer::sum);
+        }
+    }
 
     @SubscribeEvent
     public static void onInput(InputEvent.InteractionKeyMappingTriggered event) {
@@ -34,26 +64,13 @@ public final class SelectionInput {
             return;
         }
         KeyMapping binding = event.getKeyMapping();
-        if (HELD.contains(binding)) {
-            event.setCanceled(true);
-            event.setSwingHand(false);
-        } else if (game.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
-            HELD.add(binding);
+        int pending = PENDING_PRESSES.getOrDefault(binding, 0);
+        if (pending > 0) {
+            PENDING_PRESSES.put(binding, pending - 1);
+            return;
         }
-    }
-
-    @SubscribeEvent
-    public static void onMouseRelease(InputEvent.MouseButton.Pre event) {
-        if (event.getAction() == InputConstants.RELEASE) {
-            release(InputConstants.Type.MOUSE.getOrCreate(event.getButton()));
-        }
-    }
-
-    @SubscribeEvent
-    public static void onKeyRelease(InputEvent.Key event) {
-        if (event.getAction() == InputConstants.RELEASE) {
-            release(InputConstants.getKey(event.getKey(), event.getScanCode()));
-        }
+        event.setCanceled(true);
+        event.setSwingHand(false);
     }
 
     @SubscribeEvent
@@ -77,15 +94,9 @@ public final class SelectionInput {
                 && SelectionWand.isWand(event.getEntity().getMainHandItem());
     }
 
-    private static void release(InputConstants.Key key) {
-        HELD.removeIf(binding -> binding.getKey().equals(key));
-    }
-
     @SubscribeEvent
     public static void afterTick(ClientTickEvent.Post event) {
-        var game = Minecraft.getInstance();
-        if (game.level == null || game.screen != null) {
-            HELD.clear();
-        }
+        // Vanilla drains the click queue during the tick. Discard presses it did not turn into interactions.
+        PENDING_PRESSES.clear();
     }
 }
