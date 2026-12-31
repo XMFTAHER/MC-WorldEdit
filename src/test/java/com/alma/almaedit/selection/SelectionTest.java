@@ -11,6 +11,13 @@ class SelectionTest {
     private static final String NETHER = "minecraft:the_nether";
 
     @Test
+    void heightTimesWidthFitsButDepthOverflows() {
+        Selection huge = new Selection(new Selection.Point(0, 0, 0),
+                new Selection.Point(2_000_000_000, 2_000_000_000, 2));
+        assertThrows(ArithmeticException.class, huge::volume);
+    }
+
+    @Test
     void selectionIsCompleteOnlyWithBothCorners() {
         Selection.Point point = new Selection.Point(1, 2, 3);
 

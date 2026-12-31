@@ -1,6 +1,8 @@
 package com.alma.almaedit;
 
 import com.alma.almaedit.config.AlmaEditConfig;
+import com.alma.almaedit.selection.SelectionEvents;
+import net.neoforged.neoforge.common.NeoForge;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -17,6 +19,7 @@ public final class AlmaEdit {
     public AlmaEdit(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, AlmaEditConfig.SPEC);
         modBus.addListener(AlmaEdit::onConfigLoaded);
+        SelectionEvents.register(NeoForge.EVENT_BUS);
         LOGGER.info("AlmaEdit initialized");
     }
 
