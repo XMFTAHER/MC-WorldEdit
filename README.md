@@ -1,6 +1,6 @@
 # AlmaEdit
 
-Minecraft Java 1.21.1 单人世界编辑工具。当前支持长方体选区，选点时会显示坐标、尺寸和方块总数。[第一期工程验收报告](PHASE_1_REPORT.md)
+Minecraft Java 1.21.1 单人世界编辑工具。当前支持长方体选区，选点时会显示坐标、尺寸和方块总数。[Selection 验收记录](docs/SELECTION_REPORT.md) · [第一期工程验收报告](PHASE_1_REPORT.md)
 
 ## 设置选区
 

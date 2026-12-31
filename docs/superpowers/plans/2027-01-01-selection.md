@@ -30,7 +30,10 @@
 
 **Interfaces:** Selection.Point(int x, int y, int z)，Selection(Point first, Point second)，Selection.empty()，withFirst(Point)、withSecond(Point) 返回新 Selection，isComplete()，sizeX/Y/Z()、volume() 返回 long。每个服务端一份 SelectionSession，get(UUID, String)、set(UUID, String, Selection)、remove(UUID)、clear()。缺失返回空选区。
 
-- [ ] GLM 编写 `assertEquals(18L, area.volume())`、同点 1、负数反向、精确乘法溢出、重选保留对角点及会话隔离断言。先执行 `gradlew.bat test` 验证功能缺失。
-- [ ] Gemini 实现领域接口，执行全套测试。核对双斜杠输入，再接入权限、发斧和左右键拦截，退出清理。
-- [ ] 独立开发存档验证五项风险与退出重进。记录可复核结果。GPT 审查，Alma 按路径提交。
-- [ ] 审查后合至 develop，经 test/integration 执行 `gradlew.bat clean build` 和 `gradlew.bat runClient`。通过后才可晋级 main。
+- [x] GLM 编写 `assertEquals(18L, area.volume())`、同点 1、负数反向、精确乘法溢出、重选保留对角点及会话隔离断言。先执行 `gradlew.bat test` 验证功能缺失。
+- [x] Gemini 实现领域接口，执行全套测试。核对双斜杠输入，再接入权限、发斧和左右键拦截，退出清理。
+- [x] 独立开发存档验证五项风险与退出重进。记录可复核结果。GPT 审查，Alma 按路径提交。
+- [x] 审查后合至 develop，经 test/integration 执行 `gradlew.bat clean build` 和 `gradlew.bat runClient`。通过后才可晋级 main。
+
+
+验收输出见 [Selection 验收记录](../../SELECTION_REPORT.md)。
