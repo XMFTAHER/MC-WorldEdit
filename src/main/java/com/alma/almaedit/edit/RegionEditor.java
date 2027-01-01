@@ -110,7 +110,7 @@ public final class RegionEditor {
         int conflictCount = 0;
         for (BlockChange<S> change : recorded) {
             S current = world.getState(change.point());
-            if (!Objects.equals(current, change.after())) {
+            if (!Objects.equals(current, change.after()) || !world.isSupportedSource(change.point(), current)) {
                 if (firstConflict == null) {
                     firstConflict = change.point();
                 }

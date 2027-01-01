@@ -506,12 +506,40 @@ class RegionEditTest {
         assertEquals(AIR, world.rawState(first));
     }
 
+    @Test
+    void undoRejectsBlockEntityEvenWhenStateMatchesAfter() {
+        InMemoryWorld world = new InMemoryWorld(AIR);
+        EditHistory<String> history = new EditHistory<>();
+        UUID player = UUID.randomUUID();
+        Selection.Point first = new Selection.Point(0, 0, 0);
+        Selection.Point last = new Selection.Point(1, 0, 0);
+        assertEquals(EditResult.Status.SUCCESS,
+                RegionEditor.fill(new Selection(first, last), STONE, world, history, player, OVERWORLD).status());
+
+        // State still equals the recorded `after`, but a (pending) block entity is indexed there.
+        world.blockEntities.add(last);
+        world.clearWriteLog();
+
+        EditResult<String> undo = RegionEditor.undo(world, history, player, OVERWORLD);
+        assertEquals(EditResult.Status.CONFLICT, undo.status());
+        assertEquals(last, undo.failedPoint());
+        assertEquals(1, undo.conflictCount());
+        assertTrue(world.writeLog().isEmpty());
+        assertEquals(STONE, world.rawState(first));
+        assertTrue(history.get(player, OVERWORLD).isPresent());
+
+        world.blockEntities.remove(last);
+        assertEquals(EditResult.Status.SUCCESS, RegionEditor.undo(world, history, player, OVERWORLD).status());
+        assertEquals(AIR, world.rawState(last));
+    }
+
     private static final class InMemoryWorld implements BlockAccess<String> {
         private static final Set<String> SUPPORTED_SOURCES = Set.of(AIR, STONE, GLASS);
 
         private final String defaultState;
         private final Map<Selection.Point, String> blocks = new HashMap<>();
         private final Set<Selection.Point> inaccessible = new HashSet<>();
+        private final Set<Selection.Point> blockEntities = new HashSet<>();
         private final Set<Selection.Point> failWrites = new HashSet<>();
         private final Set<Selection.Point> throwWrites = new HashSet<>();
         private final Map<Selection.Point, Boolean> failAfterWrite = new HashMap<>();
@@ -598,7 +626,7 @@ class RegionEditTest {
 
         @Override
         public boolean isSupportedSource(Selection.Point point, String state) {
-            return SUPPORTED_SOURCES.contains(state);
+            return SUPPORTED_SOURCES.contains(state) && !blockEntities.contains(point);
         }
 
         @Override

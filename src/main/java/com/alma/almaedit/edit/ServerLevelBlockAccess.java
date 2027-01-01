@@ -63,7 +63,11 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
         }
         BlockPos pos = toBlockPos(point);
         LevelChunk chunk = getLoadedChunk(pos);
-        return chunk != null && chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK) == null;
+        // Index-only lookups: live map plus pending NBT (same coverage as getBlockEntitiesPos()
+        // without copying). Never call getBlockEntity(...), which promotes pending entries.
+        return chunk != null
+                && !chunk.getBlockEntities().containsKey(pos)
+                && chunk.getBlockEntityNbt(pos) == null;
     }
 
     @Override

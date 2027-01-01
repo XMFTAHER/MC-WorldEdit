@@ -2,6 +2,7 @@
   "item.almaedit.selection_wand": "Selection Wand",
   "message.almaedit.no_permission": "You do not have permission to use AlmaEdit selection tools.",
   "command.almaedit.player_only": "This command can only be used by a player.",
+  "command.almaedit.edit.lan_published": "//size, //set and //undo are only available in a single-player world that is not open to LAN.",
   "command.almaedit.wand.given": "Given Selection Wand.",
   "command.almaedit.wand.already_have": "You already have a Selection Wand: %s.",
   "command.almaedit.wand.inventory_full": "Your inventory is full; cannot receive the Selection Wand.",

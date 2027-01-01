@@ -81,7 +81,7 @@ final class SelectionCommands {
 
     private static int showSize(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-        ServerPlayer player = requirePermittedPlayer(source);
+        ServerPlayer player = requireUnpublishedEditor(source);
         if (player == null) {
             return 0;
         }
@@ -123,7 +123,7 @@ final class SelectionCommands {
 
     private static int fillSelection(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-        ServerPlayer player = requirePermittedPlayer(source);
+        ServerPlayer player = requireUnpublishedEditor(source);
         if (player == null) {
             return 0;
         }
@@ -205,7 +205,7 @@ final class SelectionCommands {
 
     private static int undoEdit(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-        ServerPlayer player = requirePermittedPlayer(source);
+        ServerPlayer player = requireUnpublishedEditor(source);
         if (player == null) {
             return 0;
         }
@@ -269,6 +269,20 @@ final class SelectionCommands {
             case COMPLETE, OVERFLOW -> {
             }
         }
+    }
+
+    /** Gate for //size, //set and //undo: permitted owner of a world that is not open to LAN. */
+    private static ServerPlayer requireUnpublishedEditor(CommandSourceStack source) {
+        ServerPlayer player = requirePermittedPlayer(source);
+        if (player == null) {
+            return null;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null || server.isPublished()) {
+            source.sendFailure(Component.translatable("command.almaedit.edit.lan_published"));
+            return null;
+        }
+        return player;
     }
 
     private static ServerPlayer requirePermittedPlayer(CommandSourceStack source) {
