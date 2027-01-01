@@ -22,6 +22,26 @@ public final class RegionEditor {
             UUID playerId,
             String dimensionId
     ) {
+        return planAndApply(selection, Optional.empty(), targetState, world, history, playerId, dimensionId);
+    }
+
+    public static <S> EditResult<S> replace(
+            Selection selection,
+            S sourceState,
+            S targetState,
+            BlockAccess<S> world,
+            EditHistory<S> history,
+            UUID playerId,
+            String dimensionId
+    ) {
+        return planAndApply(selection, Optional.of(sourceState), targetState, world, history, playerId, dimensionId);
+    }
+
+    // Fill checks every source. Replace skips non-matches only after checking accessibility.
+    private static <S> EditResult<S> planAndApply(
+            Selection selection, Optional<S> filter, S targetState, BlockAccess<S> world,
+            EditHistory<S> history, UUID playerId, String dimensionId
+    ) {
         Objects.requireNonNull(selection, "selection");
         Objects.requireNonNull(targetState, "targetState");
         Objects.requireNonNull(world, "world");
@@ -52,6 +72,7 @@ public final class RegionEditor {
         long minZ = Math.min(first.z(), second.z());
         long maxZ = Math.max(first.z(), second.z());
 
+        int matchedCount = 0;
         List<BlockChange<S>> planned = new ArrayList<>();
         for (long x = minX; x <= maxX; x++) {
             for (long y = minY; y <= maxY; y++) {
@@ -61,6 +82,10 @@ public final class RegionEditor {
                         return EditResult.inaccessible(point);
                     }
                     S current = world.getState(point);
+                    if (filter.isPresent() && !Objects.equals(current, filter.get())) {
+                        continue;
+                    }
+                    matchedCount++;
                     if (!world.isSupportedSource(point, current)) {
                         return EditResult.unsupportedSource(point);
                     }
@@ -71,6 +96,9 @@ public final class RegionEditor {
             }
         }
 
+        if (matchedCount == 0) {
+            return EditResult.noMatch(volume);
+        }
         if (planned.isEmpty()) {
             return EditResult.noOp(volume);
         }

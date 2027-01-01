@@ -16,6 +16,7 @@ public record EditResult<S>(
     public enum Status {
         SUCCESS,
         NO_OP,
+        NO_MATCH,
         NO_HISTORY,
         INCOMPLETE_SELECTION,
         VOLUME_EXCEEDED,
@@ -36,6 +37,10 @@ public record EditResult<S>(
 
     public static <S> EditResult<S> noOp(long selectionVolume) {
         return new EditResult<>(Status.NO_OP, 0, selectionVolume, false, null, 0, 0);
+    }
+
+    public static <S> EditResult<S> noMatch(long selectionVolume) {
+        return new EditResult<>(Status.NO_MATCH, 0, selectionVolume, false, null, 0, 0);
     }
 
     public static <S> EditResult<S> noHistory() {
