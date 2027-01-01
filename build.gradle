@@ -20,6 +20,7 @@ neoForge {
     }
     runs {
         client { client() }
+        server { server() }
     }
     mods {
         "${mod_id}" { sourceSet(sourceSets.main) }

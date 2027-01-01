@@ -1,13 +1,17 @@
 package com.alma.almaedit.edit;
 
+import com.alma.almaedit.config.AlmaEditConfig;
 import com.alma.almaedit.selection.Selection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -16,17 +20,32 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
+public final class ServerLevelBlockAccess implements BlockAccess<BlockSnapshot> {
     public static final int EDIT_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
-    private static volatile List<String> cachedBlockSuggestions;
+    private static volatile List<String> cachedNonEntitySuggestions;
+    private static volatile List<String> cachedAllSuggestions;
 
     public record ResolvedBlock(String fullId, BlockState state) {
     }
 
     private final ServerLevel level;
+    private final boolean allowBlockEntities;
 
     public ServerLevelBlockAccess(ServerLevel level) {
+        this(level, AlmaEditConfig.allowBlockEntities());
+    }
+
+    public ServerLevelBlockAccess(ServerLevel level, boolean allowBlockEntities) {
         this.level = Objects.requireNonNull(level, "level");
+        this.allowBlockEntities = allowBlockEntities;
+    }
+
+    public ServerLevel level() {
+        return level;
+    }
+
+    public boolean allowBlockEntities() {
+        return allowBlockEntities;
     }
 
     public static BlockState toBlockState(SupportedBlock block) {
@@ -38,6 +57,10 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
     }
 
     public static Optional<ResolvedBlock> resolveBlock(String raw) {
+        return resolveBlock(raw, AlmaEditConfig.allowBlockEntities());
+    }
+
+    public static Optional<ResolvedBlock> resolveBlock(String raw, boolean allowBlockEntities) {
         Optional<String> normalizedOpt = BlockIdParser.normalize(raw);
         if (normalizedOpt.isEmpty()) {
             return Optional.empty();
@@ -52,21 +75,22 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
             return Optional.empty();
         }
         BlockState defaultState = blockOpt.get().defaultBlockState();
-        if (defaultState.hasBlockEntity()) {
+        if (!allowBlockEntities && defaultState.hasBlockEntity()) {
             return Optional.empty();
         }
         return Optional.of(new ResolvedBlock(fullId, defaultState));
     }
 
     public static List<String> supportedBlockSuggestions() {
-        List<String> cached = cachedBlockSuggestions;
+        boolean allowEntities = AlmaEditConfig.allowBlockEntities();
+        List<String> cached = allowEntities ? cachedAllSuggestions : cachedNonEntitySuggestions;
         if (cached != null) {
             return cached;
         }
         List<String> suggestions = new ArrayList<>();
         for (var entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
-            if (block.defaultBlockState().hasBlockEntity()) {
+            if (!allowEntities && block.defaultBlockState().hasBlockEntity()) {
                 continue;
             }
             ResourceLocation id = entry.getKey().location();
@@ -76,7 +100,11 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
             }
         }
         List<String> immutable = List.copyOf(suggestions);
-        cachedBlockSuggestions = immutable;
+        if (allowEntities) {
+            cachedAllSuggestions = immutable;
+        } else {
+            cachedNonEntitySuggestions = immutable;
+        }
         return immutable;
     }
 
@@ -94,39 +122,90 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
     }
 
     @Override
-    public BlockState getState(Selection.Point point) {
+    public BlockSnapshot getState(Selection.Point point) {
         Objects.requireNonNull(point, "point");
         BlockPos pos = toBlockPos(point);
         LevelChunk chunk = getLoadedChunk(pos);
         if (chunk == null) {
             throw new IllegalStateException("Chunk is not loaded at " + point);
         }
-        return chunk.getBlockState(pos);
+        BlockState state = chunk.getBlockState(pos);
+        if (!allowBlockEntities) {
+            return BlockSnapshot.of(state);
+        }
+        BlockEntity live = chunk.getBlockEntities().get(pos);
+        if (live != null) {
+            CompoundTag nbt = live.saveWithFullMetadata(level.registryAccess());
+            return BlockSnapshot.of(state, nbt);
+        }
+        CompoundTag pending = chunk.getBlockEntityNbt(pos);
+        if (pending != null) {
+            return BlockSnapshot.of(state, pending);
+        }
+        return BlockSnapshot.of(state);
     }
 
     @Override
-    public boolean isSupportedSource(Selection.Point point, BlockState state) {
+    public boolean isSupportedSource(Selection.Point point, BlockSnapshot snapshot) {
         Objects.requireNonNull(point, "point");
-        if (state == null || state.hasBlockEntity()) {
+        if (snapshot == null || snapshot.state() == null) {
             return false;
         }
         BlockPos pos = toBlockPos(point);
         LevelChunk chunk = getLoadedChunk(pos);
-        // Index-only lookups: live map plus pending NBT (same coverage as getBlockEntitiesPos()
-        // without copying). Never call getBlockEntity(...), which promotes pending entries.
-        return chunk != null
-                && !chunk.getBlockEntities().containsKey(pos)
+        if (chunk == null) {
+            return false;
+        }
+        if (allowBlockEntities) {
+            return true;
+        }
+        if (snapshot.state().hasBlockEntity() || snapshot.hasBlockEntityNbt()) {
+            return false;
+        }
+        // Index-only lookups: live map plus pending NBT without promoting pending entries.
+        return !chunk.getBlockEntities().containsKey(pos)
                 && chunk.getBlockEntityNbt(pos) == null;
     }
 
     @Override
-    public boolean setState(Selection.Point point, BlockState state) {
+    public boolean setState(Selection.Point point, BlockSnapshot snapshot) {
         Objects.requireNonNull(point, "point");
-        Objects.requireNonNull(state, "state");
+        Objects.requireNonNull(snapshot, "snapshot");
         if (!isAccessible(point)) {
             return false;
         }
-        return level.setBlock(toBlockPos(point), state, EDIT_FLAGS);
+        BlockPos pos = toBlockPos(point);
+        LevelChunk chunk = getLoadedChunk(pos);
+        if (chunk == null) {
+            return false;
+        }
+        // Prevent container item drops / duplication when overwriting or undoing a block entity.
+        BlockEntity existing = chunk.getBlockEntities().get(pos);
+        if (existing != null) {
+            Clearable.tryClear(existing);
+            level.removeBlockEntity(pos);
+        } else if (chunk.getBlockEntityNbt(pos) != null) {
+            chunk.removeBlockEntity(pos);
+        }
+
+        boolean placed = level.setBlock(pos, snapshot.state(), EDIT_FLAGS);
+        if (!placed) {
+            return false;
+        }
+
+        if (snapshot.hasBlockEntityNbt()) {
+            BlockEntity created = level.getBlockEntity(pos);
+            if (created != null) {
+                CompoundTag tag = snapshot.copyBlockEntityNbt();
+                tag.putInt("x", pos.getX());
+                tag.putInt("y", pos.getY());
+                tag.putInt("z", pos.getZ());
+                created.loadWithComponents(tag, level.registryAccess());
+                created.setChanged();
+                level.sendBlockUpdated(pos, snapshot.state(), snapshot.state(), Block.UPDATE_CLIENTS);
+            }
+        }
+        return true;
     }
 
     private LevelChunk getLoadedChunk(BlockPos pos) {
