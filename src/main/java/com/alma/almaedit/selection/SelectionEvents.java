@@ -1,5 +1,6 @@
 package com.alma.almaedit.selection;
 
+import com.alma.almaedit.edit.EditHistory;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.commands.Commands;
@@ -8,6 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -22,6 +24,7 @@ import java.util.function.Consumer;
 public final class SelectionEvents {
     private static final double BLOCK_INTERACTION_TOLERANCE = 1.0;
     private static final Map<MinecraftServer, SelectionSession> SESSIONS = new ConcurrentHashMap<>();
+    private static final Map<MinecraftServer, EditHistory<BlockState>> EDIT_HISTORIES = new ConcurrentHashMap<>();
 
     private SelectionEvents() {
     }
@@ -46,6 +49,23 @@ public final class SelectionEvents {
 
     static Component noPermissionMessage() {
         return Component.translatable("message.almaedit.no_permission");
+    }
+
+    static Selection getSelection(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return Selection.empty();
+        }
+        SelectionSession session = SESSIONS.get(server);
+        if (session == null) {
+            return Selection.empty();
+        }
+        String dimensionId = player.serverLevel().dimension().location().toString();
+        return session.get(player.getUUID(), dimensionId);
+    }
+
+    static EditHistory<BlockState> getEditHistory(MinecraftServer server) {
+        return EDIT_HISTORIES.computeIfAbsent(server, ignored -> new EditHistory<>());
     }
 
     static void selectCorner(ServerPlayer player, BlockPos pos, boolean first, Consumer<Component> feedback) {
@@ -123,6 +143,10 @@ public final class SelectionEvents {
         if (session != null) {
             session.remove(player.getUUID());
         }
+        EditHistory<BlockState> history = EDIT_HISTORIES.get(server);
+        if (history != null) {
+            history.removePlayer(player.getUUID());
+        }
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {
@@ -137,6 +161,10 @@ public final class SelectionEvents {
         SelectionSession session = SESSIONS.remove(server);
         if (session != null) {
             session.clear();
+        }
+        EditHistory<BlockState> history = EDIT_HISTORIES.remove(server);
+        if (history != null) {
+            history.clear();
         }
     }
 

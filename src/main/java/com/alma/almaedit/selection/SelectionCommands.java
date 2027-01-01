@@ -1,14 +1,31 @@
 package com.alma.almaedit.selection;
 
+import com.alma.almaedit.edit.EditHistory;
+import com.alma.almaedit.edit.EditResult;
+import com.alma.almaedit.edit.RegionEditor;
+import com.alma.almaedit.edit.SelectionSize;
+import com.alma.almaedit.edit.ServerLevelBlockAccess;
+import com.alma.almaedit.edit.SupportedBlock;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.List;
+import java.util.Optional;
 
 final class SelectionCommands {
+    private static final List<String> BLOCK_SUGGESTIONS = List.of(
+            "stone", "glass", "minecraft:stone", "minecraft:glass"
+    );
+
     private SelectionCommands() {
     }
 
@@ -16,6 +33,12 @@ final class SelectionCommands {
         dispatcher.register(Commands.literal("/wand").executes(SelectionCommands::giveWand));
         dispatcher.register(Commands.literal("/pos1").executes(context -> setPosition(context, true)));
         dispatcher.register(Commands.literal("/pos2").executes(context -> setPosition(context, false)));
+        dispatcher.register(Commands.literal("/size").executes(SelectionCommands::showSize));
+        dispatcher.register(Commands.literal("/set")
+                .then(Commands.argument("block", StringArgumentType.greedyString())
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
+                        .executes(SelectionCommands::fillSelection)));
+        dispatcher.register(Commands.literal("/undo").executes(SelectionCommands::undoEdit));
     }
 
     private static int giveWand(CommandContext<CommandSourceStack> context) {
@@ -54,6 +77,198 @@ final class SelectionCommands {
         SelectionEvents.selectCorner(player, player.blockPosition(), first,
                 message -> source.sendSuccess(() -> message, false));
         return 1;
+    }
+
+    private static int showSize(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requirePermittedPlayer(source);
+        if (player == null) {
+            return 0;
+        }
+        Selection selection = SelectionEvents.getSelection(player);
+        SelectionSize size = SelectionSize.of(selection);
+        return switch (size.status()) {
+            case MISSING_BOTH -> {
+                source.sendFailure(Component.translatable("command.almaedit.size.missing_both"));
+                yield 0;
+            }
+            case MISSING_FIRST -> {
+                Selection.Point p2 = size.second();
+                source.sendFailure(Component.translatable("command.almaedit.size.missing_first", p2.x(), p2.y(), p2.z()));
+                yield 0;
+            }
+            case MISSING_SECOND -> {
+                Selection.Point p1 = size.first();
+                source.sendFailure(Component.translatable("command.almaedit.size.missing_second", p1.x(), p1.y(), p1.z()));
+                yield 0;
+            }
+            case OVERFLOW -> {
+                Selection.Point p1 = size.first();
+                Selection.Point p2 = size.second();
+                source.sendFailure(Component.translatable("command.almaedit.size.overflow",
+                        p1.x(), p1.y(), p1.z(), p2.x(), p2.y(), p2.z(),
+                        size.sizeX(), size.sizeY(), size.sizeZ()));
+                yield 0;
+            }
+            case COMPLETE -> {
+                Selection.Point p1 = size.first();
+                Selection.Point p2 = size.second();
+                source.sendSuccess(() -> Component.translatable("command.almaedit.size.complete",
+                        p1.x(), p1.y(), p1.z(), p2.x(), p2.y(), p2.z(),
+                        size.sizeX(), size.sizeY(), size.sizeZ(), size.volume()), false);
+                yield 1;
+            }
+        };
+    }
+
+    private static int fillSelection(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requirePermittedPlayer(source);
+        if (player == null) {
+            return 0;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return 0;
+        }
+        String rawBlock = StringArgumentType.getString(context, "block");
+        Optional<SupportedBlock> parsed = SupportedBlock.parse(rawBlock);
+        if (parsed.isEmpty()) {
+            source.sendFailure(Component.translatable("command.almaedit.set.unsupported_block", rawBlock.trim()));
+            return 0;
+        }
+
+        SupportedBlock targetBlock = parsed.get();
+        Selection selection = SelectionEvents.getSelection(player);
+        EditHistory<BlockState> history = SelectionEvents.getEditHistory(server);
+        String dimensionId = player.serverLevel().dimension().location().toString();
+        ServerLevelBlockAccess world = new ServerLevelBlockAccess(player.serverLevel());
+
+        EditResult<BlockState> result = RegionEditor.fill(
+                selection,
+                ServerLevelBlockAccess.toBlockState(targetBlock),
+                world,
+                history,
+                player.getUUID(),
+                dimensionId
+        );
+
+        return switch (result.status()) {
+            case SUCCESS -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.set.success",
+                        result.changedCount(), targetBlock.fullId(), result.selectionVolume()), false);
+                yield result.changedCount();
+            }
+            case NO_OP -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.set.no_op",
+                        result.selectionVolume(), targetBlock.fullId()), false);
+                yield 1;
+            }
+            case INCOMPLETE_SELECTION -> {
+                reportIncompleteSelection(source, selection);
+                yield 0;
+            }
+            case VOLUME_EXCEEDED -> {
+                if (result.volumeOverflow()) {
+                    source.sendFailure(Component.translatable("command.almaedit.set.volume_overflow",
+                            RegionEditor.MAX_VOLUME));
+                } else {
+                    source.sendFailure(Component.translatable("command.almaedit.set.volume_exceeded",
+                            result.selectionVolume(), RegionEditor.MAX_VOLUME));
+                }
+                yield 0;
+            }
+            case INACCESSIBLE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.inaccessible", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case UNSUPPORTED_SOURCE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.set.unsupported_source", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case WRITE_FAILED_ROLLED_BACK -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.write_failed_rolled_back", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case WRITE_FAILED_ROLLBACK_INCOMPLETE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.write_failed_rollback_incomplete",
+                        p.x(), p.y(), p.z(), result.rollbackFailures()));
+                yield 0;
+            }
+            case NO_HISTORY, CONFLICT -> 0;
+        };
+    }
+
+    private static int undoEdit(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requirePermittedPlayer(source);
+        if (player == null) {
+            return 0;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return 0;
+        }
+        EditHistory<BlockState> history = SelectionEvents.getEditHistory(server);
+        String dimensionId = player.serverLevel().dimension().location().toString();
+        ServerLevelBlockAccess world = new ServerLevelBlockAccess(player.serverLevel());
+
+        EditResult<BlockState> result = RegionEditor.undo(world, history, player.getUUID(), dimensionId);
+        return switch (result.status()) {
+            case SUCCESS -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.undo.success",
+                        result.changedCount()), false);
+                yield result.changedCount();
+            }
+            case NO_HISTORY -> {
+                source.sendFailure(Component.translatable("command.almaedit.undo.no_history"));
+                yield 0;
+            }
+            case INACCESSIBLE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.inaccessible", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case CONFLICT -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.undo.conflict",
+                        result.conflictCount(), p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case WRITE_FAILED_ROLLED_BACK -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.write_failed_rolled_back", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case WRITE_FAILED_ROLLBACK_INCOMPLETE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.write_failed_rollback_incomplete",
+                        p.x(), p.y(), p.z(), result.rollbackFailures()));
+                yield 0;
+            }
+            case NO_OP, INCOMPLETE_SELECTION, VOLUME_EXCEEDED, UNSUPPORTED_SOURCE -> 0;
+        };
+    }
+
+    private static void reportIncompleteSelection(CommandSourceStack source, Selection selection) {
+        SelectionSize size = SelectionSize.of(selection);
+        switch (size.status()) {
+            case MISSING_BOTH -> source.sendFailure(Component.translatable("command.almaedit.size.missing_both"));
+            case MISSING_FIRST -> {
+                Selection.Point p2 = size.second();
+                source.sendFailure(Component.translatable("command.almaedit.size.missing_first", p2.x(), p2.y(), p2.z()));
+            }
+            case MISSING_SECOND -> {
+                Selection.Point p1 = size.first();
+                source.sendFailure(Component.translatable("command.almaedit.size.missing_second", p1.x(), p1.y(), p1.z()));
+            }
+            case COMPLETE, OVERFLOW -> {
+            }
+        }
     }
 
     private static ServerPlayer requirePermittedPlayer(CommandSourceStack source) {

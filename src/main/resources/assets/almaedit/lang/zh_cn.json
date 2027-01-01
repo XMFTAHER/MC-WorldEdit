@@ -12,5 +12,22 @@
   "message.almaedit.selection.pos1_overflow": "第一角点已设为 (%s, %s, %s) — 范围: %s × %s × %s（体积超出上限）。",
   "message.almaedit.selection.pos2_overflow": "第二角点已设为 (%s, %s, %s) — 范围: %s × %s × %s（体积超出上限）。",
   "command.almaedit.wand.offhand": "副手",
-  "command.almaedit.wand.slot": "背包第 %s 格"
+  "command.almaedit.wand.slot": "背包第 %s 格",
+  "command.almaedit.size.missing_both": "当前维度尚未设置选区。请先设置点 1 和点 2。",
+  "command.almaedit.size.missing_first": "选区不完整：点 2 为 (%s, %s, %s)，请先设置点 1。",
+  "command.almaedit.size.missing_second": "选区不完整：点 1 为 (%s, %s, %s)，请先设置点 2。",
+  "command.almaedit.size.complete": "选区：(%s, %s, %s) 至 (%s, %s, %s) — 范围: %s × %s × %s（共 %s 个方块）。",
+  "command.almaedit.size.overflow": "选区：(%s, %s, %s) 至 (%s, %s, %s) — 范围: %s × %s × %s（体积超出上限）。",
+  "command.almaedit.set.unsupported_block": "不支持的目标方块“%s”。仅允许 minecraft:stone（stone）和 minecraft:glass（glass）。",
+  "command.almaedit.set.volume_exceeded": "选区体积（%s 个方块）超过 %s 格上限。",
+  "command.almaedit.set.volume_overflow": "选区体积溢出，超过 %s 格上限。",
+  "command.almaedit.set.unsupported_source": "无法替换 (%s, %s, %s) 处不支持的方块或方块实体。仅允许替换空气、石头和玻璃。",
+  "command.almaedit.set.no_op": "未发生修改：选区内全部 %s 个方块均已是 %s。",
+  "command.almaedit.set.success": "已将 %s 个方块替换为 %s（选区体积：%s）。",
+  "command.almaedit.undo.no_history": "当前维度没有可撤销的编辑记录。",
+  "command.almaedit.undo.conflict": "撤销被拒绝：上次填充后有 %s 个方块已被修改（首个冲突位置 (%s, %s, %s)）。",
+  "command.almaedit.undo.success": "已撤销上次填充，恢复 %s 个方块。",
+  "command.almaedit.edit.inaccessible": "(%s, %s, %s) 超出建筑高度、超出世界边界或位于未加载区块。",
+  "command.almaedit.edit.write_failed_rolled_back": "写入 (%s, %s, %s) 失败，已回滚本次所有改动。",
+  "command.almaedit.edit.write_failed_rollback_incomplete": "写入 (%s, %s, %s) 失败，且有 %s 个方块未能成功回滚。"
 }
