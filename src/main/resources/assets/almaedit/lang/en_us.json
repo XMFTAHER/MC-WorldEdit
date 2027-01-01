@@ -36,5 +36,7 @@
   "command.almaedit.undo.success": "Undid last edit and restored %s block(s).",
   "command.almaedit.edit.inaccessible": "Block at (%s, %s, %s) is outside build bounds, outside the world border, or in an unloaded chunk.",
   "command.almaedit.edit.write_failed_rolled_back": "Write failed at (%s, %s, %s). All applied changes were rolled back.",
-  "command.almaedit.edit.write_failed_rollback_incomplete": "Write failed at (%s, %s, %s) and %s block(s) could not be rolled back."
+  "command.almaedit.edit.write_failed_rollback_incomplete": "Write failed at (%s, %s, %s) and %s block(s) could not be rolled back.",
+  "command.almaedit.selvis.shown": "Selection outline is now visible.",
+  "command.almaedit.selvis.hidden": "Selection outline is now hidden."
 }

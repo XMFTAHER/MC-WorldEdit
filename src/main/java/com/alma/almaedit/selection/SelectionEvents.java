@@ -18,6 +18,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -25,6 +26,11 @@ public final class SelectionEvents {
     private static final double BLOCK_INTERACTION_TOLERANCE = 1.0;
     private static final Map<MinecraftServer, SelectionSession> SESSIONS = new ConcurrentHashMap<>();
     private static final Map<MinecraftServer, EditHistory<BlockState>> EDIT_HISTORIES = new ConcurrentHashMap<>();
+    private static final Map<MinecraftServer, Map<UUID, Boolean>> VISIBILITY = new ConcurrentHashMap<>();
+
+    public record OverlaySnapshot(Selection selection, boolean visible) {
+        public static final OverlaySnapshot HIDDEN = new OverlaySnapshot(Selection.empty(), false);
+    }
 
     private SelectionEvents() {
     }
@@ -66,6 +72,46 @@ public final class SelectionEvents {
 
     static EditHistory<BlockState> getEditHistory(MinecraftServer server) {
         return EDIT_HISTORIES.computeIfAbsent(server, ignored -> new EditHistory<>());
+    }
+
+    static boolean setSelectionVisible(ServerPlayer player, boolean visible) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return false;
+        }
+        VISIBILITY.computeIfAbsent(server, ignored -> new ConcurrentHashMap<>())
+                .put(player.getUUID(), visible);
+        return visible;
+    }
+
+    static boolean toggleSelectionVisible(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return false;
+        }
+        Map<UUID, Boolean> byPlayer = VISIBILITY.computeIfAbsent(server, ignored -> new ConcurrentHashMap<>());
+        boolean next = !byPlayer.getOrDefault(player.getUUID(), true);
+        byPlayer.put(player.getUUID(), next);
+        return next;
+    }
+
+    /**
+     * Read-only snapshot query for the local client overlay. Never mutates server state
+     * and never touches {@link ServerPlayer} or {@code ServerLevel}.
+     */
+    static OverlaySnapshot getLocalOverlaySnapshot(MinecraftServer server, UUID playerId, String dimensionId) {
+        if (server == null || playerId == null || dimensionId == null) {
+            return OverlaySnapshot.HIDDEN;
+        }
+        Map<UUID, Boolean> byPlayer = VISIBILITY.get(server);
+        if (byPlayer != null && !byPlayer.getOrDefault(playerId, true)) {
+            return OverlaySnapshot.HIDDEN;
+        }
+        SelectionSession session = SESSIONS.get(server);
+        if (session == null) {
+            return new OverlaySnapshot(Selection.empty(), true);
+        }
+        return new OverlaySnapshot(session.get(playerId, dimensionId), true);
     }
 
     static void selectCorner(ServerPlayer player, BlockPos pos, boolean first, Consumer<Component> feedback) {
@@ -147,6 +193,10 @@ public final class SelectionEvents {
         if (history != null) {
             history.removePlayer(player.getUUID());
         }
+        Map<UUID, Boolean> visibility = VISIBILITY.get(server);
+        if (visibility != null) {
+            visibility.remove(player.getUUID());
+        }
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {
@@ -165,6 +215,10 @@ public final class SelectionEvents {
         EditHistory<BlockState> history = EDIT_HISTORIES.remove(server);
         if (history != null) {
             history.clear();
+        }
+        Map<UUID, Boolean> visibility = VISIBILITY.remove(server);
+        if (visibility != null) {
+            visibility.clear();
         }
     }
 
