@@ -12,7 +12,9 @@ import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -38,6 +40,12 @@ final class SelectionCommands {
                 .then(Commands.argument("block", StringArgumentType.greedyString())
                         .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
                         .executes(SelectionCommands::fillSelection)));
+        dispatcher.register(Commands.literal("/replace")
+                .then(Commands.argument("from", ResourceLocationArgument.id())
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
+                        .then(Commands.argument("to", ResourceLocationArgument.id())
+                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
+                                .executes(SelectionCommands::replaceSelection))));
         dispatcher.register(Commands.literal("/undo").executes(SelectionCommands::undoEdit));
     }
 
@@ -164,6 +172,73 @@ final class SelectionCommands {
                         result.selectionVolume(), targetBlock.fullId()), false);
                 yield 1;
             }
+            default -> reportEditFailure(source, selection, result, "command.almaedit.set.unsupported_source");
+        };
+    }
+
+    private static int replaceSelection(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requireUnpublishedEditor(source);
+        if (player == null) {
+            return 0;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return 0;
+        }
+        ResourceLocation fromId = ResourceLocationArgument.getId(context, "from");
+        Optional<SupportedBlock> parsedFrom = SupportedBlock.parse(fromId.toString());
+        if (parsedFrom.isEmpty()) {
+            source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_source_block", fromId.toString()));
+            return 0;
+        }
+        ResourceLocation toId = ResourceLocationArgument.getId(context, "to");
+        Optional<SupportedBlock> parsedTo = SupportedBlock.parse(toId.toString());
+        if (parsedTo.isEmpty()) {
+            source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_target_block", toId.toString()));
+            return 0;
+        }
+
+        SupportedBlock sourceBlock = parsedFrom.get();
+        SupportedBlock targetBlock = parsedTo.get();
+        Selection selection = SelectionEvents.getSelection(player);
+        EditHistory<BlockState> history = SelectionEvents.getEditHistory(server);
+        String dimensionId = player.serverLevel().dimension().location().toString();
+        ServerLevelBlockAccess world = new ServerLevelBlockAccess(player.serverLevel());
+
+        EditResult<BlockState> result = RegionEditor.replace(
+                selection,
+                ServerLevelBlockAccess.toBlockState(sourceBlock),
+                ServerLevelBlockAccess.toBlockState(targetBlock),
+                world,
+                history,
+                player.getUUID(),
+                dimensionId
+        );
+
+        return switch (result.status()) {
+            case SUCCESS -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.replace.success",
+                        result.changedCount(), sourceBlock.fullId(), targetBlock.fullId(), result.selectionVolume()), false);
+                yield result.changedCount();
+            }
+            case NO_MATCH -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.replace.no_match",
+                        sourceBlock.fullId(), result.selectionVolume()), false);
+                yield 1;
+            }
+            case NO_OP -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.replace.no_op",
+                        targetBlock.fullId(), result.selectionVolume()), false);
+                yield 1;
+            }
+            default -> reportEditFailure(source, selection, result, "command.almaedit.replace.unsupported_source");
+        };
+    }
+
+    private static int reportEditFailure(CommandSourceStack source, Selection selection,
+                                         EditResult<BlockState> result, String unsupportedKey) {
+        return switch (result.status()) {
             case INCOMPLETE_SELECTION -> {
                 reportIncompleteSelection(source, selection);
                 yield 0;
@@ -185,7 +260,7 @@ final class SelectionCommands {
             }
             case UNSUPPORTED_SOURCE -> {
                 Selection.Point p = result.failedPoint();
-                source.sendFailure(Component.translatable("command.almaedit.set.unsupported_source", p.x(), p.y(), p.z()));
+                source.sendFailure(Component.translatable(unsupportedKey, p.x(), p.y(), p.z()));
                 yield 0;
             }
             case WRITE_FAILED_ROLLED_BACK -> {
@@ -199,7 +274,7 @@ final class SelectionCommands {
                         p.x(), p.y(), p.z(), result.rollbackFailures()));
                 yield 0;
             }
-            case NO_HISTORY, CONFLICT -> 0;
+            default -> throw new IllegalStateException("Unexpected edit result: " + result.status());
         };
     }
 
@@ -250,7 +325,7 @@ final class SelectionCommands {
                         p.x(), p.y(), p.z(), result.rollbackFailures()));
                 yield 0;
             }
-            case NO_OP, INCOMPLETE_SELECTION, VOLUME_EXCEEDED, UNSUPPORTED_SOURCE -> 0;
+            case NO_OP, NO_MATCH, INCOMPLETE_SELECTION, VOLUME_EXCEEDED, UNSUPPORTED_SOURCE -> 0;
         };
     }
 
@@ -271,7 +346,7 @@ final class SelectionCommands {
         }
     }
 
-    /** Gate for //size, //set and //undo: permitted owner of a world that is not open to LAN. */
+    /** Gate for //size, //set, //replace and //undo: permitted owner of a world that is not open to LAN. */
     private static ServerPlayer requireUnpublishedEditor(CommandSourceStack source) {
         ServerPlayer player = requirePermittedPlayer(source);
         if (player == null) {
