@@ -1,5 +1,6 @@
 package com.alma.almaedit.selection;
 
+import com.alma.almaedit.edit.EditClipboard;
 import com.alma.almaedit.edit.EditHistory;
 import com.alma.almaedit.edit.EditResult;
 import com.alma.almaedit.edit.RegionEditor;
@@ -13,6 +14,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -47,6 +49,8 @@ final class SelectionCommands {
                                 .executes(SelectionCommands::replaceSelection))));
         dispatcher.register(Commands.literal("/undo").executes(SelectionCommands::undoEdit));
         dispatcher.register(Commands.literal("/redo").executes(SelectionCommands::redoEdit));
+        dispatcher.register(Commands.literal("/copy").executes(SelectionCommands::copySelection));
+        dispatcher.register(Commands.literal("/paste").executes(SelectionCommands::pasteSelection));
         dispatcher.register(Commands.literal("/selvis")
                 .executes(SelectionCommands::toggleSelectionVisibility)
                 .then(Commands.literal("on").executes(context -> setSelectionVisibility(context, true)))
@@ -351,7 +355,122 @@ final class SelectionCommands {
                         p.x(), p.y(), p.z(), result.rollbackFailures()));
                 yield 0;
             }
-            case NO_OP, NO_MATCH, INCOMPLETE_SELECTION, VOLUME_EXCEEDED, UNSUPPORTED_SOURCE -> 0;
+            case NO_OP, NO_MATCH, NO_CLIPBOARD, INCOMPLETE_SELECTION, VOLUME_EXCEEDED, UNSUPPORTED_SOURCE -> 0;
+        };
+    }
+
+    private static int copySelection(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requireUnpublishedEditor(source);
+        if (player == null) {
+            return 0;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return 0;
+        }
+        Selection selection = SelectionEvents.getSelection(player);
+        BlockPos feet = player.blockPosition();
+        Selection.Point origin = new Selection.Point(feet.getX(), feet.getY(), feet.getZ());
+        EditClipboard<BlockState> clipboard = SelectionEvents.getEditClipboard(server);
+        ServerLevelBlockAccess world = new ServerLevelBlockAccess(player.serverLevel());
+
+        EditResult<BlockState> result = RegionEditor.copy(selection, origin, world, clipboard, player.getUUID());
+        return switch (result.status()) {
+            case SUCCESS -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.copy.success",
+                        result.changedCount()), false);
+                yield result.changedCount();
+            }
+            case INCOMPLETE_SELECTION -> {
+                reportIncompleteSelection(source, selection);
+                yield 0;
+            }
+            case VOLUME_EXCEEDED -> {
+                if (result.volumeOverflow()) {
+                    source.sendFailure(Component.translatable("command.almaedit.set.volume_overflow",
+                            RegionEditor.MAX_VOLUME));
+                } else {
+                    source.sendFailure(Component.translatable("command.almaedit.set.volume_exceeded",
+                            result.selectionVolume(), RegionEditor.MAX_VOLUME));
+                }
+                yield 0;
+            }
+            case INACCESSIBLE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.inaccessible", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case UNSUPPORTED_SOURCE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.copy.unsupported_source", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            default -> throw new IllegalStateException("Unexpected copy result: " + result.status());
+        };
+    }
+
+    private static int pasteSelection(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requireUnpublishedEditor(source);
+        if (player == null) {
+            return 0;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return 0;
+        }
+        BlockPos feet = player.blockPosition();
+        Selection.Point pasteOrigin = new Selection.Point(feet.getX(), feet.getY(), feet.getZ());
+        EditClipboard<BlockState> clipboard = SelectionEvents.getEditClipboard(server);
+        EditHistory<BlockState> history = SelectionEvents.getEditHistory(server);
+        String dimensionId = player.serverLevel().dimension().location().toString();
+        ServerLevelBlockAccess world = new ServerLevelBlockAccess(player.serverLevel());
+
+        EditResult<BlockState> result = RegionEditor.paste(
+                pasteOrigin, world, clipboard, history, player.getUUID(), dimensionId);
+        return switch (result.status()) {
+            case SUCCESS -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.paste.success",
+                        result.changedCount(), result.selectionVolume()), false);
+                yield result.changedCount();
+            }
+            case NO_CLIPBOARD -> {
+                source.sendFailure(Component.translatable("command.almaedit.paste.no_clipboard"));
+                yield 0;
+            }
+            case NO_OP -> {
+                source.sendSuccess(() -> Component.translatable("command.almaedit.paste.no_op",
+                        result.selectionVolume()), false);
+                yield 1;
+            }
+            case VOLUME_EXCEEDED -> {
+                source.sendFailure(Component.translatable("command.almaedit.set.volume_exceeded",
+                        result.selectionVolume(), RegionEditor.MAX_VOLUME));
+                yield 0;
+            }
+            case INACCESSIBLE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.inaccessible", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case UNSUPPORTED_SOURCE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.paste.unsupported_target", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case WRITE_FAILED_ROLLED_BACK -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.write_failed_rolled_back", p.x(), p.y(), p.z()));
+                yield 0;
+            }
+            case WRITE_FAILED_ROLLBACK_INCOMPLETE -> {
+                Selection.Point p = result.failedPoint();
+                source.sendFailure(Component.translatable("command.almaedit.edit.write_failed_rollback_incomplete",
+                        p.x(), p.y(), p.z(), result.rollbackFailures()));
+                yield 0;
+            }
+            default -> throw new IllegalStateException("Unexpected paste result: " + result.status());
         };
     }
 
@@ -399,7 +518,7 @@ final class SelectionCommands {
         }
     }
 
-    /** Gate for //size, //set, //replace, //undo and //redo: permitted owner of a world that is not open to LAN. */
+    /** Gate for //size, //set, //replace, //undo, //redo, //copy and //paste: permitted owner of a world that is not open to LAN. */
     private static ServerPlayer requireUnpublishedEditor(CommandSourceStack source) {
         ServerPlayer player = requirePermittedPlayer(source);
         if (player == null) {
