@@ -1,5 +1,6 @@
 package com.alma.almaedit.selection;
 
+import com.alma.almaedit.edit.EditClipboard;
 import com.alma.almaedit.edit.EditHistory;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -26,6 +27,7 @@ public final class SelectionEvents {
     private static final double BLOCK_INTERACTION_TOLERANCE = 1.0;
     private static final Map<MinecraftServer, SelectionSession> SESSIONS = new ConcurrentHashMap<>();
     private static final Map<MinecraftServer, EditHistory<BlockState>> EDIT_HISTORIES = new ConcurrentHashMap<>();
+    private static final Map<MinecraftServer, EditClipboard<BlockState>> CLIPBOARDS = new ConcurrentHashMap<>();
     private static final Map<MinecraftServer, Map<UUID, Boolean>> VISIBILITY = new ConcurrentHashMap<>();
 
     public record OverlaySnapshot(Selection selection, boolean visible) {
@@ -72,6 +74,23 @@ public final class SelectionEvents {
 
     static EditHistory<BlockState> getEditHistory(MinecraftServer server) {
         return EDIT_HISTORIES.computeIfAbsent(server, ignored -> new EditHistory<>());
+    }
+
+    static EditClipboard<BlockState> getEditClipboard(MinecraftServer server) {
+        return CLIPBOARDS.computeIfAbsent(server, ignored -> new EditClipboard<>());
+    }
+
+    static SelectionBounds getLocalClipboardPreviewBounds(MinecraftServer server, UUID playerId, Selection.Point pasteOrigin) {
+        if (server == null || playerId == null || pasteOrigin == null) {
+            return null;
+        }
+        EditClipboard<BlockState> clipboard = CLIPBOARDS.get(server);
+        if (clipboard == null) {
+            return null;
+        }
+        return clipboard.get(playerId)
+                .map(entry -> entry.targetBoundsAt(pasteOrigin))
+                .orElse(null);
     }
 
     static boolean setSelectionVisible(ServerPlayer player, boolean visible) {
@@ -193,6 +212,10 @@ public final class SelectionEvents {
         if (history != null) {
             history.removePlayer(player.getUUID());
         }
+        EditClipboard<BlockState> clipboard = CLIPBOARDS.get(server);
+        if (clipboard != null) {
+            clipboard.removePlayer(player.getUUID());
+        }
         Map<UUID, Boolean> visibility = VISIBILITY.get(server);
         if (visibility != null) {
             visibility.remove(player.getUUID());
@@ -215,6 +238,10 @@ public final class SelectionEvents {
         EditHistory<BlockState> history = EDIT_HISTORIES.remove(server);
         if (history != null) {
             history.clear();
+        }
+        EditClipboard<BlockState> clipboard = CLIPBOARDS.remove(server);
+        if (clipboard != null) {
+            clipboard.clear();
         }
         Map<UUID, Boolean> visibility = VISIBILITY.remove(server);
         if (visibility != null) {

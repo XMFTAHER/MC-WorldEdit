@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -22,6 +23,7 @@ public final class SelectionOverlay {
     private static final double REGION_EPSILON = 0.002;
     private static final double FIRST_EPSILON = 0.004;
     private static final double SECOND_EPSILON = 0.006;
+    private static final double PASTE_EPSILON = 0.008;
 
     private static Selection cachedSelection = Selection.empty();
     private static SelectionBounds.OverlayGeometry cachedGeometry = SelectionBounds.OverlayGeometry.EMPTY;
@@ -64,7 +66,11 @@ public final class SelectionOverlay {
             cachedSelection = selection;
             cachedGeometry = SelectionBounds.OverlayGeometry.from(selection);
         }
-        if (cachedGeometry.isEmpty()) {
+
+        BlockPos feet = player.blockPosition();
+        SelectionBounds pastePreview = SelectionEvents.getLocalClipboardPreviewBounds(
+                server, player.getUUID(), new Selection.Point(feet.getX(), feet.getY(), feet.getZ()));
+        if (cachedGeometry.isEmpty() && pastePreview == null) {
             return;
         }
 
@@ -86,6 +92,10 @@ public final class SelectionOverlay {
             if (cachedGeometry.second() != null) {
                 renderBox(poseStack, consumer, cachedGeometry.second(), cameraPos, SECOND_EPSILON,
                         1.0F, 0.56F, 0.10F, 1.0F);
+            }
+            if (pastePreview != null) {
+                renderBox(poseStack, consumer, pastePreview, cameraPos, PASTE_EPSILON,
+                        0.20F, 0.95F, 0.45F, 0.92F);
             }
         } finally {
             poseStack.popPose();

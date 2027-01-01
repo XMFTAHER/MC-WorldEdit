@@ -18,6 +18,7 @@ public record EditResult<S>(
         NO_OP,
         NO_MATCH,
         NO_HISTORY,
+        NO_CLIPBOARD,
         INCOMPLETE_SELECTION,
         VOLUME_EXCEEDED,
         INACCESSIBLE,
@@ -45,6 +46,10 @@ public record EditResult<S>(
 
     public static <S> EditResult<S> noHistory() {
         return new EditResult<>(Status.NO_HISTORY, 0, 0L, false, null, 0, 0);
+    }
+
+    public static <S> EditResult<S> noClipboard() {
+        return new EditResult<>(Status.NO_CLIPBOARD, 0, 0L, false, null, 0, 0);
     }
 
     public static <S> EditResult<S> incompleteSelection() {

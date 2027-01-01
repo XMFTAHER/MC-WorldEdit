@@ -111,6 +111,150 @@ public final class RegionEditor {
         return applyResult;
     }
 
+    public static <S> EditResult<S> copy(
+            Selection selection,
+            Selection.Point origin,
+            BlockAccess<S> world,
+            EditClipboard<S> clipboard,
+            UUID playerId
+    ) {
+        Objects.requireNonNull(selection, "selection");
+        Objects.requireNonNull(origin, "origin");
+        Objects.requireNonNull(world, "world");
+        Objects.requireNonNull(clipboard, "clipboard");
+        Objects.requireNonNull(playerId, "playerId");
+
+        if (!selection.isComplete()) {
+            return EditResult.incompleteSelection();
+        }
+
+        long volume;
+        try {
+            volume = selection.volume();
+        } catch (ArithmeticException overflow) {
+            return EditResult.volumeOverflowed();
+        }
+        if (volume > MAX_VOLUME) {
+            return EditResult.volumeExceeded(volume);
+        }
+
+        Selection.Point first = selection.first();
+        Selection.Point second = selection.second();
+        long minX = Math.min(first.x(), second.x());
+        long maxX = Math.max(first.x(), second.x());
+        long minY = Math.min(first.y(), second.y());
+        long maxY = Math.max(first.y(), second.y());
+        long minZ = Math.min(first.z(), second.z());
+        long maxZ = Math.max(first.z(), second.z());
+
+        int sizeX = (int) (maxX - minX + 1L);
+        int sizeY = (int) (maxY - minY + 1L);
+        int sizeZ = (int) (maxZ - minZ + 1L);
+
+        List<ClipboardEntry.ClipboardBlock<S>> copied = new ArrayList<>((int) volume);
+        for (long x = minX; x <= maxX; x++) {
+            for (long y = minY; y <= maxY; y++) {
+                for (long z = minZ; z <= maxZ; z++) {
+                    Selection.Point point = new Selection.Point((int) x, (int) y, (int) z);
+                    if (!world.isAccessible(point)) {
+                        return EditResult.inaccessible(point);
+                    }
+                    S current = world.getState(point);
+                    if (!world.isSupportedSource(point, current)) {
+                        return EditResult.unsupportedSource(point);
+                    }
+                    copied.add(new ClipboardEntry.ClipboardBlock<>(
+                            (int) (x - minX),
+                            (int) (y - minY),
+                            (int) (z - minZ),
+                            current
+                    ));
+                }
+            }
+        }
+
+        long offsetX = minX - (long) origin.x();
+        long offsetY = minY - (long) origin.y();
+        long offsetZ = minZ - (long) origin.z();
+        clipboard.set(playerId, new ClipboardEntry<>(offsetX, offsetY, offsetZ, sizeX, sizeY, sizeZ, copied));
+        return EditResult.success(copied.size(), volume);
+    }
+
+    public static <S> EditResult<S> paste(
+            Selection.Point pasteOrigin,
+            BlockAccess<S> world,
+            EditClipboard<S> clipboard,
+            EditHistory<S> history,
+            UUID playerId,
+            String dimensionId
+    ) {
+        Objects.requireNonNull(pasteOrigin, "pasteOrigin");
+        Objects.requireNonNull(world, "world");
+        Objects.requireNonNull(clipboard, "clipboard");
+        Objects.requireNonNull(history, "history");
+        Objects.requireNonNull(playerId, "playerId");
+        Objects.requireNonNull(dimensionId, "dimensionId");
+
+        Optional<ClipboardEntry<S>> entryOpt = clipboard.get(playerId);
+        if (entryOpt.isEmpty()) {
+            return EditResult.noClipboard();
+        }
+        ClipboardEntry<S> entry = entryOpt.get();
+        long volume = entry.volume();
+        if (volume > MAX_VOLUME) {
+            return EditResult.volumeExceeded(volume);
+        }
+
+        long baseMinX = (long) pasteOrigin.x() + entry.offsetX();
+        long baseMinY = (long) pasteOrigin.y() + entry.offsetY();
+        long baseMinZ = (long) pasteOrigin.z() + entry.offsetZ();
+
+        List<BlockChange<S>> planned = new ArrayList<>();
+        for (ClipboardEntry.ClipboardBlock<S> block : entry.blocks()) {
+            long tx = baseMinX + block.dx();
+            long ty = baseMinY + block.dy();
+            long tz = baseMinZ + block.dz();
+            if (tx < Integer.MIN_VALUE || tx > Integer.MAX_VALUE
+                    || ty < Integer.MIN_VALUE || ty > Integer.MAX_VALUE
+                    || tz < Integer.MIN_VALUE || tz > Integer.MAX_VALUE) {
+                return EditResult.inaccessible(new Selection.Point(
+                        clampToInt(tx), clampToInt(ty), clampToInt(tz)));
+            }
+            Selection.Point target = new Selection.Point((int) tx, (int) ty, (int) tz);
+            if (!world.isAccessible(target)) {
+                return EditResult.inaccessible(target);
+            }
+            S current = world.getState(target);
+            if (!world.isSupportedSource(target, current)) {
+                return EditResult.unsupportedSource(target);
+            }
+            if (!Objects.equals(current, block.state())) {
+                planned.add(new BlockChange<>(target, current, block.state()));
+            }
+        }
+
+        if (planned.isEmpty()) {
+            return EditResult.noOp(volume);
+        }
+
+        List<BlockChange<S>> immutableChanges = List.copyOf(planned);
+        EditResult<S> applyResult = applyChanges(world, immutableChanges, volume);
+        if (applyResult.status() == EditResult.Status.SUCCESS) {
+            history.record(playerId, dimensionId, new EditHistoryEntry<>(immutableChanges));
+        }
+        return applyResult;
+    }
+
+    private static int clampToInt(long value) {
+        if (value < Integer.MIN_VALUE) {
+            return Integer.MIN_VALUE;
+        }
+        if (value > Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return (int) value;
+    }
+
     public static <S> EditResult<S> undo(
             BlockAccess<S> world,
             EditHistory<S> history,
