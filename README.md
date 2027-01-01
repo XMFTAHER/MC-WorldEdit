@@ -1,6 +1,6 @@
 # AlmaEdit
 
-Minecraft Java 1.21.1 单人世界编辑工具。当前支持长方体选区、边界可视化及小范围区域填充、精确替换与撤销（`//selvis`、`//size`、`//set`、`//replace`、`//undo`）。[选区可视化验收](docs/SELECTION_VISUALIZATION_REPORT.md) · [精确替换验收](docs/REPLACE_REPORT.md) · [Selection 验收记录](docs/SELECTION_REPORT.md) · [第一期工程验收报告](PHASE_1_REPORT.md)
+Minecraft Java 1.21.1 单人世界编辑工具。当前支持长方体选区、边界可视化及小范围区域填充、精确替换与多步撤销/重做（`//selvis`、`//size`、`//set`、`//replace`、`//undo`、`//redo`）。[多步撤销重做验收](docs/MULTI_UNDO_REDO_REPORT.md) · [选区可视化验收](docs/SELECTION_VISUALIZATION_REPORT.md) · [精确替换验收](docs/REPLACE_REPORT.md) · [Selection 验收记录](docs/SELECTION_REPORT.md) · [第一期工程验收报告](PHASE_1_REPORT.md)
 
 ## 设置选区与区域编辑
 
@@ -13,7 +13,8 @@ Minecraft Java 1.21.1 单人世界编辑工具。当前支持长方体选区、�
 - `//size` 查看当前维度选区的两个角点、尺寸和体积。缺角点或体积溢出时给出提示。
 - `//set <方块>` 将选区填成 `minecraft:stone`（简写 `stone`）或 `minecraft:glass`（简写 `glass`）。单次选区体积上限为 4096 格，只能替换空气、石头和玻璃，遇到方块实体会拒绝。写入前检查高度、世界边界、区块及源方块状态。未通过校验或没有实际改动时保留上一条历史。
 - `//replace <源方块> <目标方块>` 将选区内精确匹配源方块状态的格子替换为目标方块，首版两端均仅支持 `minecraft:stone`（简写 `stone`）和 `minecraft:glass`（简写 `glass`），并支持双参数补全。未匹配的格子（含箱子等其他方块）保持原样；匹配格若存在已加载或待载方块实体则整次拒绝；无论是否存在匹配，均检查选区完整性、高度、世界边界、区块已加载及选区体积上限（4096 格）。成功仅记录实际改动，无匹配、同状态零改动或失败均保留上一条历史。
-- `//undo` 恢复当前维度最近一次成功的 `//set` 或 `//replace` 编辑。目标格当前状态若与编辑后的状态冲突，整次拒绝并保留历史。成功后移除该条记录。
+- `//undo` 恢复当前维度最近一次成功的 `//set` 或 `//replace` 编辑（最多保留最近 10 次有效编辑，超出后淘汰最旧记录）。目标格当前状态若与编辑后状态冲突或携带不受支持方块实体，整次拒绝并保留历史。成功后将该记录移入重做栈。
+- `//redo` 重做当前维度最近一次被 `//undo` 撤销的编辑。目标格当前状态若与撤销后状态冲突或携带不受支持方块实体，整次拒绝并保留重做栈。撤销后若执行了新的有效编辑，原重做栈清空；失败、无匹配或零改动编辑保留原撤销与重做栈。
 
 ## 启动开发环境
 
