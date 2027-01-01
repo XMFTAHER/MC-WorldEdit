@@ -7,11 +7,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntSupplier;
 
 public final class EditHistory<S> {
     public static final int DEFAULT_MAX_HISTORY = 10;
 
-    private final int maxEntries;
+    private final IntSupplier maxEntriesSupplier;
     private final Map<UUID, Map<String, DimensionHistory<S>>> entries = new ConcurrentHashMap<>();
 
     public EditHistory() {
@@ -22,11 +23,16 @@ public final class EditHistory<S> {
         if (maxEntries <= 0) {
             throw new IllegalArgumentException("maxEntries must be positive: " + maxEntries);
         }
-        this.maxEntries = maxEntries;
+        this.maxEntriesSupplier = () -> maxEntries;
+    }
+
+    public EditHistory(IntSupplier maxEntriesSupplier) {
+        this.maxEntriesSupplier = Objects.requireNonNull(maxEntriesSupplier, "maxEntriesSupplier");
     }
 
     public int maxEntries() {
-        return maxEntries;
+        int cap = maxEntriesSupplier.getAsInt();
+        return Math.max(1, cap);
     }
 
     public Optional<EditHistoryEntry<S>> get(UUID playerId, String dimensionId) {
@@ -55,7 +61,7 @@ public final class EditHistory<S> {
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(dimensionId, "dimensionId");
         Objects.requireNonNull(entry, "entry");
-        getOrCreateDimension(playerId, dimensionId).record(entry, maxEntries);
+        getOrCreateDimension(playerId, dimensionId).record(entry, maxEntries());
     }
 
     public void moveTopUndoToRedo(UUID playerId, String dimensionId) {
@@ -63,7 +69,7 @@ public final class EditHistory<S> {
         Objects.requireNonNull(dimensionId, "dimensionId");
         DimensionHistory<S> dim = findDimension(playerId, dimensionId);
         if (dim != null) {
-            dim.moveTopUndoToRedo(maxEntries);
+            dim.moveTopUndoToRedo(maxEntries());
         }
     }
 
@@ -72,7 +78,7 @@ public final class EditHistory<S> {
         Objects.requireNonNull(dimensionId, "dimensionId");
         DimensionHistory<S> dim = findDimension(playerId, dimensionId);
         if (dim != null) {
-            dim.moveTopRedoToUndo(maxEntries);
+            dim.moveTopRedoToUndo(maxEntries());
         }
     }
 

@@ -19,13 +19,16 @@ public record EditResult<S>(
         NO_MATCH,
         NO_HISTORY,
         NO_CLIPBOARD,
+        NO_COPY_ORIGIN,
         INCOMPLETE_SELECTION,
         VOLUME_EXCEEDED,
         INACCESSIBLE,
         UNSUPPORTED_SOURCE,
         CONFLICT,
         WRITE_FAILED_ROLLED_BACK,
-        WRITE_FAILED_ROLLBACK_INCOMPLETE
+        WRITE_FAILED_ROLLBACK_INCOMPLETE,
+        QUEUED,
+        JOB_IN_PROGRESS
     }
 
     public EditResult {
@@ -50,6 +53,10 @@ public record EditResult<S>(
 
     public static <S> EditResult<S> noClipboard() {
         return new EditResult<>(Status.NO_CLIPBOARD, 0, 0L, false, null, 0, 0);
+    }
+
+    public static <S> EditResult<S> noCopyOrigin() {
+        return new EditResult<>(Status.NO_COPY_ORIGIN, 0, 0L, false, null, 0, 0);
     }
 
     public static <S> EditResult<S> incompleteSelection() {
@@ -83,5 +90,13 @@ public record EditResult<S>(
     public static <S> EditResult<S> writeFailedRollbackIncomplete(Selection.Point failedPoint, int rollbackFailures) {
         return new EditResult<>(Status.WRITE_FAILED_ROLLBACK_INCOMPLETE, 0, 0L, false,
                 Objects.requireNonNull(failedPoint, "failedPoint"), 0, rollbackFailures);
+    }
+
+    public static <S> EditResult<S> queued(int plannedCount, long selectionVolume) {
+        return new EditResult<>(Status.QUEUED, plannedCount, selectionVolume, false, null, 0, 0);
+    }
+
+    public static <S> EditResult<S> jobInProgress() {
+        return new EditResult<>(Status.JOB_IN_PROGRESS, 0, 0L, false, null, 0, 0);
     }
 }

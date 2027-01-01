@@ -44,7 +44,7 @@ public final class SelectionInput {
 
     private static void countPresses(Predicate<KeyMapping> matches) {
         Minecraft game = Minecraft.getInstance();
-        if (!game.hasSingleplayerServer() || game.player == null || game.screen != null) {
+        if (game.player == null || game.screen != null) {
             return;
         }
         if (matches.test(game.options.keyAttack)) {
@@ -58,7 +58,7 @@ public final class SelectionInput {
     @SubscribeEvent
     public static void onInput(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft game = Minecraft.getInstance();
-        if (game.player == null || !game.hasSingleplayerServer() || event.getHand() != InteractionHand.MAIN_HAND
+        if (game.player == null || event.getHand() != InteractionHand.MAIN_HAND
                 || (!event.isAttack() && !event.isUseItem())
                 || !SelectionWand.isWand(game.player.getMainHandItem())) {
             return;
@@ -90,7 +90,7 @@ public final class SelectionInput {
 
     private static boolean predictsWandClick(PlayerInteractEvent event) {
         var game = Minecraft.getInstance();
-        return event.getLevel().isClientSide() && game.hasSingleplayerServer() && event.getEntity() == game.player
+        return event.getLevel().isClientSide() && event.getEntity() == game.player
                 && SelectionWand.isWand(event.getEntity().getMainHandItem());
     }
 
