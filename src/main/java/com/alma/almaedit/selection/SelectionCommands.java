@@ -6,7 +6,6 @@ import com.alma.almaedit.edit.EditResult;
 import com.alma.almaedit.edit.RegionEditor;
 import com.alma.almaedit.edit.SelectionSize;
 import com.alma.almaedit.edit.ServerLevelBlockAccess;
-import com.alma.almaedit.edit.SupportedBlock;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -21,14 +20,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.util.List;
 import java.util.Optional;
 
 final class SelectionCommands {
-    private static final List<String> BLOCK_SUGGESTIONS = List.of(
-            "stone", "glass", "minecraft:stone", "minecraft:glass"
-    );
-
     private SelectionCommands() {
     }
 
@@ -39,13 +33,16 @@ final class SelectionCommands {
         dispatcher.register(Commands.literal("/size").executes(SelectionCommands::showSize));
         dispatcher.register(Commands.literal("/set")
                 .then(Commands.argument("block", StringArgumentType.greedyString())
-                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                ServerLevelBlockAccess.supportedBlockSuggestions(), builder))
                         .executes(SelectionCommands::fillSelection)));
         dispatcher.register(Commands.literal("/replace")
                 .then(Commands.argument("from", ResourceLocationArgument.id())
-                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                ServerLevelBlockAccess.supportedBlockSuggestions(), builder))
                         .then(Commands.argument("to", ResourceLocationArgument.id())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
+                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                        ServerLevelBlockAccess.supportedBlockSuggestions(), builder))
                                 .executes(SelectionCommands::replaceSelection))));
         dispatcher.register(Commands.literal("/undo").executes(SelectionCommands::undoEdit));
         dispatcher.register(Commands.literal("/redo").executes(SelectionCommands::redoEdit));
@@ -148,13 +145,13 @@ final class SelectionCommands {
             return 0;
         }
         String rawBlock = StringArgumentType.getString(context, "block");
-        Optional<SupportedBlock> parsed = SupportedBlock.parse(rawBlock);
+        Optional<ServerLevelBlockAccess.ResolvedBlock> parsed = ServerLevelBlockAccess.resolveBlock(rawBlock);
         if (parsed.isEmpty()) {
             source.sendFailure(Component.translatable("command.almaedit.set.unsupported_block", rawBlock.trim()));
             return 0;
         }
 
-        SupportedBlock targetBlock = parsed.get();
+        ServerLevelBlockAccess.ResolvedBlock targetBlock = parsed.get();
         Selection selection = SelectionEvents.getSelection(player);
         EditHistory<BlockState> history = SelectionEvents.getEditHistory(server);
         String dimensionId = player.serverLevel().dimension().location().toString();
@@ -162,7 +159,7 @@ final class SelectionCommands {
 
         EditResult<BlockState> result = RegionEditor.fill(
                 selection,
-                ServerLevelBlockAccess.toBlockState(targetBlock),
+                targetBlock.state(),
                 world,
                 history,
                 player.getUUID(),
@@ -185,7 +182,7 @@ final class SelectionCommands {
     }
 
     // ResourceLocation normalizes an empty namespace (":stone") to "minecraft:stone".
-    // Check the typed form against the allowlist before converting it to a block state.
+    // Validate the typed form with BlockIdParser before resolving it to a block state.
     private static String rawBlockId(CommandContext<CommandSourceStack> context, String name) {
         for (var node : context.getNodes()) {
             if (node.getNode().getName().equals(name)) {
@@ -206,20 +203,20 @@ final class SelectionCommands {
             return 0;
         }
         String fromId = rawBlockId(context, "from");
-        Optional<SupportedBlock> parsedFrom = SupportedBlock.parse(fromId);
+        Optional<ServerLevelBlockAccess.ResolvedBlock> parsedFrom = ServerLevelBlockAccess.resolveBlock(fromId);
         if (parsedFrom.isEmpty()) {
             source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_source_block", fromId));
             return 0;
         }
         String toId = rawBlockId(context, "to");
-        Optional<SupportedBlock> parsedTo = SupportedBlock.parse(toId);
+        Optional<ServerLevelBlockAccess.ResolvedBlock> parsedTo = ServerLevelBlockAccess.resolveBlock(toId);
         if (parsedTo.isEmpty()) {
             source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_target_block", toId));
             return 0;
         }
 
-        SupportedBlock sourceBlock = parsedFrom.get();
-        SupportedBlock targetBlock = parsedTo.get();
+        ServerLevelBlockAccess.ResolvedBlock sourceBlock = parsedFrom.get();
+        ServerLevelBlockAccess.ResolvedBlock targetBlock = parsedTo.get();
         Selection selection = SelectionEvents.getSelection(player);
         EditHistory<BlockState> history = SelectionEvents.getEditHistory(server);
         String dimensionId = player.serverLevel().dimension().location().toString();
@@ -227,8 +224,8 @@ final class SelectionCommands {
 
         EditResult<BlockState> result = RegionEditor.replace(
                 selection,
-                ServerLevelBlockAccess.toBlockState(sourceBlock),
-                ServerLevelBlockAccess.toBlockState(targetBlock),
+                sourceBlock.state(),
+                targetBlock.state(),
                 world,
                 history,
                 player.getUUID(),
