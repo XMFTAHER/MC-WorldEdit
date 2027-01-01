@@ -36,5 +36,7 @@
   "command.almaedit.undo.success": "已撤销上次编辑，恢复 %s 个方块。",
   "command.almaedit.edit.inaccessible": "(%s, %s, %s) 超出建筑高度、超出世界边界或位于未加载区块。",
   "command.almaedit.edit.write_failed_rolled_back": "写入 (%s, %s, %s) 失败，已回滚本次所有改动。",
-  "command.almaedit.edit.write_failed_rollback_incomplete": "写入 (%s, %s, %s) 失败，且有 %s 个方块未能成功回滚。"
+  "command.almaedit.edit.write_failed_rollback_incomplete": "写入 (%s, %s, %s) 失败，且有 %s 个方块未能成功回滚。",
+  "command.almaedit.selvis.shown": "选区边界显示已开启。",
+  "command.almaedit.selvis.hidden": "选区边界显示已隐藏。"
 }
