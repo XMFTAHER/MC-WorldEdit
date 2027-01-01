@@ -46,6 +46,7 @@ final class SelectionCommands {
                                 .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
                                 .executes(SelectionCommands::replaceSelection))));
         dispatcher.register(Commands.literal("/undo").executes(SelectionCommands::undoEdit));
+        dispatcher.register(Commands.literal("/redo").executes(SelectionCommands::redoEdit));
         dispatcher.register(Commands.literal("/selvis")
                 .executes(SelectionCommands::toggleSelectionVisibility)
                 .then(Commands.literal("on").executes(context -> setSelectionVisibility(context, true)))
@@ -293,6 +294,14 @@ final class SelectionCommands {
     }
 
     private static int undoEdit(CommandContext<CommandSourceStack> context) {
+        return replayHistoryEdit(context, true);
+    }
+
+    private static int redoEdit(CommandContext<CommandSourceStack> context) {
+        return replayHistoryEdit(context, false);
+    }
+
+    private static int replayHistoryEdit(CommandContext<CommandSourceStack> context, boolean undoDirection) {
         CommandSourceStack source = context.getSource();
         ServerPlayer player = requireUnpublishedEditor(source);
         if (player == null) {
@@ -306,15 +315,18 @@ final class SelectionCommands {
         String dimensionId = player.serverLevel().dimension().location().toString();
         ServerLevelBlockAccess world = new ServerLevelBlockAccess(player.serverLevel());
 
-        EditResult<BlockState> result = RegionEditor.undo(world, history, player.getUUID(), dimensionId);
+        EditResult<BlockState> result = undoDirection
+                ? RegionEditor.undo(world, history, player.getUUID(), dimensionId)
+                : RegionEditor.redo(world, history, player.getUUID(), dimensionId);
+        String prefix = undoDirection ? "command.almaedit.undo." : "command.almaedit.redo.";
         return switch (result.status()) {
             case SUCCESS -> {
-                source.sendSuccess(() -> Component.translatable("command.almaedit.undo.success",
+                source.sendSuccess(() -> Component.translatable(prefix + "success",
                         result.changedCount()), false);
                 yield result.changedCount();
             }
             case NO_HISTORY -> {
-                source.sendFailure(Component.translatable("command.almaedit.undo.no_history"));
+                source.sendFailure(Component.translatable(prefix + "no_history"));
                 yield 0;
             }
             case INACCESSIBLE -> {
@@ -324,7 +336,7 @@ final class SelectionCommands {
             }
             case CONFLICT -> {
                 Selection.Point p = result.failedPoint();
-                source.sendFailure(Component.translatable("command.almaedit.undo.conflict",
+                source.sendFailure(Component.translatable(prefix + "conflict",
                         result.conflictCount(), p.x(), p.y(), p.z()));
                 yield 0;
             }
@@ -387,7 +399,7 @@ final class SelectionCommands {
         }
     }
 
-    /** Gate for //size, //set, //replace and //undo: permitted owner of a world that is not open to LAN. */
+    /** Gate for //size, //set, //replace, //undo and //redo: permitted owner of a world that is not open to LAN. */
     private static ServerPlayer requireUnpublishedEditor(CommandSourceStack source) {
         ServerPlayer player = requirePermittedPlayer(source);
         if (player == null) {

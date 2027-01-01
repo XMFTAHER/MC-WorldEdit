@@ -174,7 +174,7 @@ class RegionReplaceTest {
     }
 
     @Test
-    void setAndReplaceShareSingleStepUndoHistory() {
+    void setAndReplaceShareMultiStepUndoHistory() {
         TestWorld world = new TestWorld(AIR);
         EditHistory<String> history = new EditHistory<>();
         UUID player = UUID.randomUUID();
@@ -187,15 +187,21 @@ class RegionReplaceTest {
         assertEquals(EditResult.Status.SUCCESS,
                 RegionEditor.fill(area, STONE, world, history, player, OVERWORLD).status());
 
-        // Second: replace stone -> glass (overwrites single-step history)
+        // Second: replace stone -> glass (pushed onto shared undo stack)
         assertEquals(EditResult.Status.SUCCESS,
                 RegionEditor.replace(area, STONE, GLASS, world, history, player, OVERWORLD).status());
 
-        // Undo reverts only the replace (glass -> stone), not the earlier set
+        // First undo reverts the replace (glass -> stone)
         EditResult<String> undo1 = RegionEditor.undo(world, history, player, OVERWORLD);
         assertEquals(EditResult.Status.SUCCESS, undo1.status());
         assertEquals(STONE, world.rawState(p0));
         assertEquals(STONE, world.rawState(p1));
+
+        // Second undo reverts the earlier set (stone -> air)
+        EditResult<String> undo2 = RegionEditor.undo(world, history, player, OVERWORLD);
+        assertEquals(EditResult.Status.SUCCESS, undo2.status());
+        assertEquals(AIR, world.rawState(p0));
+        assertEquals(AIR, world.rawState(p1));
 
         // History is now empty
         assertEquals(EditResult.Status.NO_HISTORY,
