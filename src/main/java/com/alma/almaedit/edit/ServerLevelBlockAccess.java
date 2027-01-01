@@ -18,6 +18,7 @@ import java.util.Optional;
 
 public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
     public static final int EDIT_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+    private static volatile List<String> cachedBlockSuggestions;
 
     public record ResolvedBlock(String fullId, BlockState state) {
     }
@@ -58,6 +59,10 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
     }
 
     public static List<String> supportedBlockSuggestions() {
+        List<String> cached = cachedBlockSuggestions;
+        if (cached != null) {
+            return cached;
+        }
         List<String> suggestions = new ArrayList<>();
         for (var entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
@@ -70,7 +75,9 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
                 suggestions.add(id.getPath());
             }
         }
-        return suggestions;
+        List<String> immutable = List.copyOf(suggestions);
+        cachedBlockSuggestions = immutable;
+        return immutable;
     }
 
     @Override

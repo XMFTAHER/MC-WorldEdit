@@ -182,7 +182,7 @@ final class SelectionCommands {
     }
 
     // ResourceLocation normalizes an empty namespace (":stone") to "minecraft:stone".
-    // Check the typed form against the allowlist before converting it to a block state.
+    // Validate the typed form with BlockIdParser before resolving it to a block state.
     private static String rawBlockId(CommandContext<CommandSourceStack> context, String name) {
         for (var node : context.getNodes()) {
             if (node.getNode().getName().equals(name)) {
