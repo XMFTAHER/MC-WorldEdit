@@ -28,4 +28,10 @@ Gemini Neon 中档实现功能及初始测试。GPT-6.3 Astra 发现模拟世界
 
 ## 集成结果
 
-功能候选 `83c4957` 已通过上述本地验证。正在完成集成构建和无驱动客户端检查。
+功能候选 `83c4957` 通过规格、质量复审及隔离存档回归，随后集成到 `test/integration` 的 `fdb3c41`。
+
+Windows Wrapper 执行 `.\gradlew.bat clean build --offline --rerun-tasks`，7 秒完成，退出码 0，8 个 Gradle 任务全部执行。JUnit XML 显示 42 项测试通过，无失败、错误与跳过。
+
+发行文件为 `build/libs/almaedit-0.1.0.jar`。已检查编辑实现、中英文语言资源均打包，临时客户端驱动没有进入 JAR。SHA-256 为 `1f30f4453a762f3bed2f64808f877a088254e185dccd0621e3440d7d3b6a0d27`。
+
+`.\gradlew.bat runClient --offline` 使用正式源集启动。日志记录 `AlmaEdit initialized`，窗口标题显示 Minecraft NeoForge 1.21.1。正常关闭时记录 `Stopping!`，Gradle 39 秒结束，退出码 0。游戏内方块写入和退出重进由前述隔离客户端验证。
