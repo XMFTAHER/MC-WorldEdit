@@ -106,7 +106,7 @@ public final class RegionEditor {
         List<BlockChange<S>> immutableChanges = List.copyOf(planned);
         EditResult<S> applyResult = applyChanges(world, immutableChanges, volume);
         if (applyResult.status() == EditResult.Status.SUCCESS) {
-            history.set(playerId, dimensionId, new EditHistoryEntry<>(immutableChanges));
+            history.record(playerId, dimensionId, new EditHistoryEntry<>(immutableChanges));
         }
         return applyResult;
     }
@@ -117,12 +117,33 @@ public final class RegionEditor {
             UUID playerId,
             String dimensionId
     ) {
+        return replayHistoryEntry(world, history, playerId, dimensionId, true);
+    }
+
+    public static <S> EditResult<S> redo(
+            BlockAccess<S> world,
+            EditHistory<S> history,
+            UUID playerId,
+            String dimensionId
+    ) {
+        return replayHistoryEntry(world, history, playerId, dimensionId, false);
+    }
+
+    private static <S> EditResult<S> replayHistoryEntry(
+            BlockAccess<S> world,
+            EditHistory<S> history,
+            UUID playerId,
+            String dimensionId,
+            boolean undoDirection
+    ) {
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(history, "history");
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(dimensionId, "dimensionId");
 
-        Optional<EditHistoryEntry<S>> entryOpt = history.get(playerId, dimensionId);
+        Optional<EditHistoryEntry<S>> entryOpt = undoDirection
+                ? history.peekUndo(playerId, dimensionId)
+                : history.peekRedo(playerId, dimensionId);
         if (entryOpt.isEmpty()) {
             return EditResult.noHistory();
         }
@@ -138,7 +159,8 @@ public final class RegionEditor {
         int conflictCount = 0;
         for (BlockChange<S> change : recorded) {
             S current = world.getState(change.point());
-            if (!Objects.equals(current, change.after()) || !world.isSupportedSource(change.point(), current)) {
+            S expected = undoDirection ? change.after() : change.before();
+            if (!Objects.equals(current, expected) || !world.isSupportedSource(change.point(), current)) {
                 if (firstConflict == null) {
                     firstConflict = change.point();
                 }
@@ -149,15 +171,24 @@ public final class RegionEditor {
             return EditResult.conflict(firstConflict, conflictCount);
         }
 
-        List<BlockChange<S>> reverseChanges = new ArrayList<>(recorded.size());
-        for (int i = recorded.size() - 1; i >= 0; i--) {
-            reverseChanges.add(recorded.get(i).reversed());
+        List<BlockChange<S>> changesToApply;
+        if (undoDirection) {
+            List<BlockChange<S>> reverseChanges = new ArrayList<>(recorded.size());
+            for (int i = recorded.size() - 1; i >= 0; i--) {
+                reverseChanges.add(recorded.get(i).reversed());
+            }
+            changesToApply = List.copyOf(reverseChanges);
+        } else {
+            changesToApply = recorded;
         }
 
-        List<BlockChange<S>> immutableReverse = List.copyOf(reverseChanges);
-        EditResult<S> applyResult = applyChanges(world, immutableReverse, immutableReverse.size());
+        EditResult<S> applyResult = applyChanges(world, changesToApply, changesToApply.size());
         if (applyResult.status() == EditResult.Status.SUCCESS) {
-            history.remove(playerId, dimensionId);
+            if (undoDirection) {
+                history.moveTopUndoToRedo(playerId, dimensionId);
+            } else {
+                history.moveTopRedoToUndo(playerId, dimensionId);
+            }
         }
         return applyResult;
     }
