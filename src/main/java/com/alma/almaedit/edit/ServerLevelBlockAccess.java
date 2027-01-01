@@ -3,16 +3,24 @@ package com.alma.almaedit.edit;
 import com.alma.almaedit.selection.Selection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
     public static final int EDIT_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+
+    public record ResolvedBlock(String fullId, BlockState state) {
+    }
 
     private final ServerLevel level;
 
@@ -26,6 +34,43 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
             case STONE -> Blocks.STONE.defaultBlockState();
             case GLASS -> Blocks.GLASS.defaultBlockState();
         };
+    }
+
+    public static Optional<ResolvedBlock> resolveBlock(String raw) {
+        Optional<String> normalizedOpt = BlockIdParser.normalize(raw);
+        if (normalizedOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        String fullId = normalizedOpt.get();
+        ResourceLocation location = ResourceLocation.tryParse(fullId);
+        if (location == null) {
+            return Optional.empty();
+        }
+        Optional<Block> blockOpt = BuiltInRegistries.BLOCK.getOptional(location);
+        if (blockOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        BlockState defaultState = blockOpt.get().defaultBlockState();
+        if (defaultState.hasBlockEntity()) {
+            return Optional.empty();
+        }
+        return Optional.of(new ResolvedBlock(fullId, defaultState));
+    }
+
+    public static List<String> supportedBlockSuggestions() {
+        List<String> suggestions = new ArrayList<>();
+        for (var entry : BuiltInRegistries.BLOCK.entrySet()) {
+            Block block = entry.getValue();
+            if (block.defaultBlockState().hasBlockEntity()) {
+                continue;
+            }
+            ResourceLocation id = entry.getKey().location();
+            suggestions.add(id.toString());
+            if ("minecraft".equals(id.getNamespace())) {
+                suggestions.add(id.getPath());
+            }
+        }
+        return suggestions;
     }
 
     @Override
@@ -56,9 +101,6 @@ public final class ServerLevelBlockAccess implements BlockAccess<BlockState> {
     public boolean isSupportedSource(Selection.Point point, BlockState state) {
         Objects.requireNonNull(point, "point");
         if (state == null || state.hasBlockEntity()) {
-            return false;
-        }
-        if (!state.isAir() && !state.is(Blocks.STONE) && !state.is(Blocks.GLASS)) {
             return false;
         }
         BlockPos pos = toBlockPos(point);
