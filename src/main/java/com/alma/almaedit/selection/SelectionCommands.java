@@ -46,6 +46,10 @@ final class SelectionCommands {
                                 .suggests((context, builder) -> SharedSuggestionProvider.suggest(BLOCK_SUGGESTIONS, builder))
                                 .executes(SelectionCommands::replaceSelection))));
         dispatcher.register(Commands.literal("/undo").executes(SelectionCommands::undoEdit));
+        dispatcher.register(Commands.literal("/selvis")
+                .executes(SelectionCommands::toggleSelectionVisibility)
+                .then(Commands.literal("on").executes(context -> setSelectionVisibility(context, true)))
+                .then(Commands.literal("off").executes(context -> setSelectionVisibility(context, false))));
     }
 
     private static int giveWand(CommandContext<CommandSourceStack> context) {
@@ -337,6 +341,33 @@ final class SelectionCommands {
             }
             case NO_OP, NO_MATCH, INCOMPLETE_SELECTION, VOLUME_EXCEEDED, UNSUPPORTED_SOURCE -> 0;
         };
+    }
+
+    private static int toggleSelectionVisibility(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requirePermittedPlayer(source);
+        if (player == null) {
+            return 0;
+        }
+        boolean visible = SelectionEvents.toggleSelectionVisible(player);
+        sendVisibilityFeedback(source, visible);
+        return 1;
+    }
+
+    private static int setSelectionVisibility(CommandContext<CommandSourceStack> context, boolean visible) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = requirePermittedPlayer(source);
+        if (player == null) {
+            return 0;
+        }
+        SelectionEvents.setSelectionVisible(player, visible);
+        sendVisibilityFeedback(source, visible);
+        return 1;
+    }
+
+    private static void sendVisibilityFeedback(CommandSourceStack source, boolean visible) {
+        String key = visible ? "command.almaedit.selvis.shown" : "command.almaedit.selvis.hidden";
+        source.sendSuccess(() -> Component.translatable(key), false);
     }
 
     private static void reportIncompleteSelection(CommandSourceStack source, Selection selection) {
