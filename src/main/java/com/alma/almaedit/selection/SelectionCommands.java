@@ -14,7 +14,6 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -176,6 +175,17 @@ final class SelectionCommands {
         };
     }
 
+    // ResourceLocation normalizes an empty namespace (":stone") to "minecraft:stone".
+    // Check the typed form against the allowlist before converting it to a block state.
+    private static String rawBlockId(CommandContext<CommandSourceStack> context, String name) {
+        for (var node : context.getNodes()) {
+            if (node.getNode().getName().equals(name)) {
+                return node.getRange().get(context.getInput());
+            }
+        }
+        throw new IllegalArgumentException("Missing parsed block argument: " + name);
+    }
+
     private static int replaceSelection(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         ServerPlayer player = requireUnpublishedEditor(source);
@@ -186,16 +196,16 @@ final class SelectionCommands {
         if (server == null) {
             return 0;
         }
-        ResourceLocation fromId = ResourceLocationArgument.getId(context, "from");
-        Optional<SupportedBlock> parsedFrom = SupportedBlock.parse(fromId.toString());
+        String fromId = rawBlockId(context, "from");
+        Optional<SupportedBlock> parsedFrom = SupportedBlock.parse(fromId);
         if (parsedFrom.isEmpty()) {
-            source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_source_block", fromId.toString()));
+            source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_source_block", fromId));
             return 0;
         }
-        ResourceLocation toId = ResourceLocationArgument.getId(context, "to");
-        Optional<SupportedBlock> parsedTo = SupportedBlock.parse(toId.toString());
+        String toId = rawBlockId(context, "to");
+        Optional<SupportedBlock> parsedTo = SupportedBlock.parse(toId);
         if (parsedTo.isEmpty()) {
-            source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_target_block", toId.toString()));
+            source.sendFailure(Component.translatable("command.almaedit.replace.unsupported_target_block", toId));
             return 0;
         }
 

@@ -270,6 +270,16 @@ class RegionReplaceTest {
     }
 
     @Test
+    void onlyShortNamesAndExplicitMinecraftIdsAreAccepted() {
+        for (SupportedBlock block : SupportedBlock.values()) {
+            assertEquals(block, SupportedBlock.parse(block.shortName()).orElseThrow());
+            assertEquals(block, SupportedBlock.parse(block.fullId()).orElseThrow());
+            assertTrue(SupportedBlock.parse(":" + block.shortName()).isEmpty());
+            assertTrue(SupportedBlock.parse("other:" + block.shortName()).isEmpty());
+        }
+    }
+
+    @Test
     void langFilesContainAllReplaceKeys() throws Exception {
         List<String> requiredKeys = List.of(
                 "command.almaedit.edit.lan_published",
