@@ -68,8 +68,10 @@ public final class SelectionOverlay {
         }
 
         BlockPos feet = player.blockPosition();
-        SelectionBounds pastePreview = SelectionEvents.getLocalClipboardPreviewBounds(
-                server, player.getUUID(), new Selection.Point(feet.getX(), feet.getY(), feet.getZ()));
+        SelectionBounds pastePreview = server.isPublished()
+                ? null
+                : SelectionEvents.getLocalClipboardPreviewBounds(
+                        server, player.getUUID(), new Selection.Point(feet.getX(), feet.getY(), feet.getZ()));
         if (cachedGeometry.isEmpty() && pastePreview == null) {
             return;
         }

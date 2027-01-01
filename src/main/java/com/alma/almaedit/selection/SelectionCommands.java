@@ -442,7 +442,7 @@ final class SelectionCommands {
             case NO_OP -> {
                 source.sendSuccess(() -> Component.translatable("command.almaedit.paste.no_op",
                         result.selectionVolume()), false);
-                yield 0;
+                yield 1;
             }
             case VOLUME_EXCEEDED -> {
                 source.sendFailure(Component.translatable("command.almaedit.set.volume_exceeded",
