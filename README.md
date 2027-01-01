@@ -1,6 +1,6 @@
 # AlmaEdit
 
-Minecraft Java 1.21.1 单人世界编辑工具。当前支持长方体选区及小范围区域填充、精确替换与撤销（`//size`、`//set`、`//replace`、`//undo`）。[Selection 验收记录](docs/SELECTION_REPORT.md) · [第一期工程验收报告](PHASE_1_REPORT.md)
+Minecraft Java 1.21.1 单人世界编辑工具。当前支持长方体选区及小范围区域填充、精确替换与撤销（`//size`、`//set`、`//replace`、`//undo`）。[精确替换验收](docs/REPLACE_REPORT.md) · [Selection 验收记录](docs/SELECTION_REPORT.md) · [第一期工程验收报告](PHASE_1_REPORT.md)
 
 ## 设置选区与区域编辑
 
